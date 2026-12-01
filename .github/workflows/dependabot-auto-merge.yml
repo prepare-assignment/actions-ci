@@ -1,0 +1,70 @@
+name: Dependabot auto-merge
+
+# Reusable workflow that approves Dependabot's minor and patch updates and enables auto-merge (squash) on them,
+# so GitHub merges them once the required checks pass. Call it on every pull request:
+#
+#   on:
+#     pull_request:
+#       branches: [main]
+#   permissions: {}
+#   jobs:
+#     auto-merge:
+#       if: github.event.pull_request.user.login == 'dependabot[bot]'
+#       uses: prepare-assignment/actions-ci/.github/workflows/dependabot-auto-merge.yml@main
+#       permissions:
+#         contents: write # enable auto-merge
+#         pull-requests: write # approve the pull request
+#
+# The calling repository needs "Allow auto-merge" and "Allow GitHub Actions to create and approve pull requests"
+# enabled. The approval of github-actions[bot] is the one required by the ruleset; Dependabot pushed last, so the
+# last-push approval is satisfied as well. When Dependabot rebases, the approval is dismissed and this workflow
+# approves again on the 'synchronize' event.
+#
+# How long a release must exist before Dependabot proposes it is set by 'cooldown' in dependabot.yml. Major
+# updates (and updates whose type cannot be determined) are left for a human to merge.
+#
+# The merge is done with the GITHUB_TOKEN, so it does not trigger the workflows that run on a push to main
+# (semantic-release). That is fine: the 'build' and 'ci' commits of Dependabot never cut a release.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    # Only Dependabot's own pull requests, and only for Dependabot's own pushes: if someone else pushes to a
+    # Dependabot branch, nothing is approved or merged automatically.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Also verifies that the commits are Dependabot's (signed by GitHub), and fails otherwise
+      - name: Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Approve and enable auto-merge
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          echo "Auto-merging $UPDATE_TYPE of: $DEPENDENCIES"
+          gh pr review --approve --body "Approved automatically: $UPDATE_TYPE (minor and patch updates are auto-merged once the required checks pass)." "$PR_URL"
+          gh pr merge --auto --squash "$PR_URL"
+
+      - name: Leave major updates for a human
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-minor' &&
+          steps.metadata.outputs.update-type != 'version-update:semver-patch'
+        env:
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCIES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          echo "Not auto-merged: update type '$UPDATE_TYPE' of: $DEPENDENCIES" | tee -a "$GITHUB_STEP_SUMMARY"
