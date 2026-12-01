@@ -24,7 +24,8 @@ name: Dependabot auto-merge
 # updates (and updates whose type cannot be determined) are left for a human to merge.
 #
 # The merge is done with the GITHUB_TOKEN, so it does not trigger the workflows that run on a push to main
-# (semantic-release). That is fine: the 'build' and 'ci' commits of Dependabot never cut a release.
+# (semantic-release). The 'build' (development dependencies) and 'ci' commits of Dependabot never cut a release;
+# its 'fix' commits (runtime dependencies) are released by the daily scheduled run of the release workflow.
 on:
   workflow_call:
 
